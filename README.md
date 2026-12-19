@@ -4,7 +4,7 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart
 from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton, BotCommand
 
-TOKEN = "ВСТАВЬ_СЮДА_СВОЙ_ТОКЕН"
+TOKEN = "9115983422:AAGq7_FN52Cvl9-yk7nYlvKnpR9y99bmn48"
 
 bot = Bot(token=TOKEN)
 dp = Dispatcher()
