@@ -12,9 +12,24 @@ bot = Bot(token=TOKEN)
 dp = Dispatcher()
 
 REAL_WORDS_POOL = [
+    # Слова на -ай / -айте
+    "край", "рай", "май", "чай", "лай", "встречай", "мечтай", "не зевай", "случай", "урожай", "каравай", "самурай", "трамвай", "попугай", "отдыхай", "убегай", "зажигай", "начинай", "побеждай",
+    "дайте", "знайте", "мечтайте", "встречайте", "летайте", "читайте", "играйте", "гуляйте", "не скучайте", "побеждайте", "отдыхайте", "начинайте", "зажигайте", "выбирайте", "помогайте",
+    # Слова на -ей / -ейте
+    "бей", "лей", "пей", "змей", "ручей", "соловей", "воробей", "муравей", "юбилей", "хоккей", "диджей", "огней", "теней", "сильней", "быстрей", "смелей", "друзей", "дней", "ночей", "идей",
+    "бейте", "лейте", "пейте", "грейте", "смейте", "умейте", "не жалейте", "не болейте", "успейте", "пожалейте", "согрейте", "посмейте", "посейте", "развейте",
+    # Слова на -ой / -ойте
+    "бой", "стой", "пой", "рой", "слой", "герой", "покой", "прибой", "звёздной", "родной", "мечтой", "одной", "золотой", "крутой", "простой", "живой", "большой", "чужой", "ночной",
+    "стойте", "пойте", "кройте", "мойте", "ройте", "укройте", "откройте", "закройте", "успокойте", "постройте", "настройте", "умойтесь",
+    # Слова на -уй / -уйте / -юй / -юйте
+    "дуй", "буй", "поцелуй", "колдуй", "танцуй", "рисуй", "ликуй", "торгуй", "волнуй", "балуй", "плюй", "клюй",
+    "дуйте", "танцуйте", "рисуйте", "ликуйте", "колдуйте", "не горюйте", "не ревнуйте", "целуйте", "тренируйте", "планируйте", "плюйте",
+    # Слова на -ый / -ий
+    "синий", "зимний", "весенний", "осенний", "летний", "дальний", "ранний", "поздний", "гений", "иней", "линий", "алюминий",
+    "белый", "смелый", "первый", "верный", "чёрный", "красный", "ясный", "прекрасный", "опасный", "счастливый", "красивый", "сильный", "вольный", "добрый", "бодрый", "мудрый", "быстрый", "чистый",
     # Короткие 3-4 буквы и редкие окончания
     "кот", "рот", "год", "ход", "лёд", "мёд", "полёт", "народ", "завод", "поход", "исход",
-    "дым", "рим", "крым", "грим", "экстрим", "пилигрим", "неуловимый",
+    "дым", "рим", "крым", "грим", "экстрим", "пилигрим",
     "жук", "лук", "звук", "стук", "друг", "круг", "паук", "сундук", "барсук", "каблук",
     "мяч", "грач", "врач", "плач", "калач", "силач", "трубач", "палач", "богач",
     "лев", "гнев", "напев", "припев", "запев", "посев", "прогрев", "осмелев",
@@ -39,8 +54,6 @@ REAL_WORDS_POOL = [
     "тигр", "игр", "вихрь", "шифр", "цифр",
     "мост", "рост", "пост", "хвост", "тост", "прост", "перекрёсток",
     "шар", "дар", "жар", "удар", "пожар", "кошмар", "бульвар", "нектар",
-    "край", "рай", "май", "чай", "встречай", "мечтай", "не зевай", "случай",
-    "бой", "герой", "покой", "прибой", "звёздной", "родной", "мечтой", "одной",
     # Фамилии и популярные окончания
     "снов", "врагов", "лесов", "шагов", "ветров", "готов", "слов", "цветов", "берегов", "оков",
     "один", "господин", "исполин", "рубин", "вершин", "глубин", "картин", "машин", "льдин",
@@ -62,7 +75,6 @@ REAL_WORDS_POOL = [
     "игра", "жара", "гора", "пора", "искра", "утра", "ветра",
     "мечта", "высота", "красота", "пустота", "темнота", "суета",
     "летать", "искать", "сиять", "бежать", "понимать", "побеждать",
-    "огней", "теней", "сильней", "быстрей", "смелей", "друзей", "дней",
 ]
 
 VOWELS = set("аеёиоуыэюя")
@@ -100,7 +112,30 @@ def find_smart_rhymes(word: str) -> list[str]:
                 if candidate != word and candidate.endswith(tail) and candidate not in results:
                     results.append(candidate)
 
-    # 2. Фонетическое совпадение (учитывает оглушение: кот-год, ёж-нож, снег-успех, лев-напев)
+    # 2. Специальная обработка слов на -йте (например: рисуйте -> ликуйте, танцуйте, дуйте)
+    if word.endswith("йте") and len(word) >= 4:
+        stem_tail = word[-4:]  # например "уйте", "айте", "ейте", "ойте"
+        for candidate in REAL_WORDS_POOL:
+            if candidate != word and candidate.endswith(stem_tail) and candidate not in results:
+                results.append(candidate)
+        # Если мало слов на -йте, берём слова на -й и добавляем -те к глаголам из пула
+        base_y = word[:-2]  # превращаем "рисуйте" -> "рисуй"
+        if len(base_y) >= 2:
+            y_tail = base_y[-2:]
+            for candidate in REAL_WORDS_POOL:
+                if candidate.endswith(y_tail) and len(candidate) >= 3:
+                    formed = candidate + "те"
+                    if formed != word and formed not in results and formed in REAL_WORDS_POOL:
+                        results.append(formed)
+
+    # 3. Специальная обработка слов на -й (например: дай, бей, герой, дуй, синий)
+    if word.endswith("й") and len(word) >= 2:
+        y_tail = word[-2:]  # "ай", "ей", "ой", "уй", "ый", "ий"
+        for candidate in REAL_WORDS_POOL:
+            if candidate != word and candidate.endswith(y_tail) and candidate not in results:
+                results.append(candidate)
+
+    # 4. Фонетическое совпадение (учитывает оглушение и йотированные гласные: юй/уй, яй/ай, ёй/ой)
     for length in (3, 2):
         if len(norm_word) >= length:
             norm_tail = norm_word[-length:]
@@ -109,7 +144,7 @@ def find_smart_rhymes(word: str) -> list[str]:
                     if normalize_phonetics(candidate).endswith(norm_tail):
                         results.append(candidate)
 
-    # 3. Если слово из 3-4 букв или со странным окончанием — ищем по последней гласной + конечной согласной
+    # 5. Запасной поиск от последней гласной
     if len(results) < 5:
         last_v = -1
         for i in range(len(norm_word) - 1, -1, -1):
@@ -120,8 +155,7 @@ def find_smart_rhymes(word: str) -> list[str]:
             vowel_tail = norm_word[last_v:]
             for candidate in REAL_WORDS_POOL:
                 if candidate != word and candidate not in results:
-                    norm_cand = normalize_phonetics(candidate)
-                    if norm_cand.endswith(vowel_tail):
+                    if normalize_phonetics(candidate).endswith(vowel_tail):
                         results.append(candidate)
 
     return results[:25]
@@ -147,49 +181,5 @@ async def fetch_api_rhymes(word: str) -> list[str]:
         pass
     return []
 
-@dp.message(CommandStart())
-async def cmd_start(message: types.Message):
-    await message.answer(
-        "✍️ <b>Универсальный бот-рифмоплёт запущен!</b>\n\n"
-        "Пиши <b>любое слово, имя или фамилию</b> — даже короткие из 3 букв или со сложными окончаниями:\n"
-        "<i>Например: кот, ёж, дождь, борщ, пыль, Иванов, Ковальчук, мечта</i>",
-        parse_mode="HTML",
-    )
 
-@dp.message(F.text)
-async def find_rhyme_handler(message: types.Message):
-    words = message.text.strip().split()
-    if len(words) > 1:
-        await message.answer("☝️ Напиши <b>одно слово или фамилию</b>, чтобы я подобрал рифму.", parse_mode="HTML")
-        return
-
-    raw_word = words[0]
-    word = re.sub(r"[^а-яА-ЯёЁ-]", "", raw_word.lower())
-    if len(word) < 2:
-        await message.answer("✍️ Введи слово минимум из двух русских букв.")
-        return
-
-    wait_msg = await message.answer(f"🔍 Подбираю рифмы к <b>«{raw_word}»</b>...", parse_mode="HTML")
-
-    api_rhymes = await fetch_api_rhymes(word)
-    local_rhymes = find_smart_rhymes(word)
-
-    combined = []
-    for w in api_rhymes + local_rhymes:
-        if w.lower() != word and w not in combined:
-            combined.append(w)
-
-    formatted = ", ".join(combined[:25]) if combined else "не удалось подобрать"
-    await wait_msg.edit_text(
-        f"🎯 <b>Рифмы к «{raw_word}»:</b>\n\n{formatted}",
-        parse_mode="HTML",
-    )
-
-async def main():
-    if not TOKEN:
-        raise ValueError("Не задана переменная окружения TOKEN или BOT_TOKEN!")
-    await dp.start_polling(bot)
-
-if __name__ == "__main__":
-    asyncio.run(main())
 
