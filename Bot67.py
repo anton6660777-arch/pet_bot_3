@@ -90,7 +90,6 @@ PHONETIC_PAIRS = {
     "ю": "у", "у": "ю",
     "е": "э", "э": "е",
 }
-
 def normalize_phonetics(text: str) -> str:
     clean = text.replace("ь", "").replace("ъ", "")
     if not clean:
@@ -104,7 +103,6 @@ def find_smart_rhymes(word: str) -> list[str]:
     results = []
     norm_word = normalize_phonetics(word)
 
-    # 1. Точное совпадение конца слова (4, 3 или 2 последние буквы)
     for length in (4, 3, 2):
         if len(word) >= length:
             tail = word[-length:]
@@ -112,14 +110,12 @@ def find_smart_rhymes(word: str) -> list[str]:
                 if candidate != word and candidate.endswith(tail) and candidate not in results:
                     results.append(candidate)
 
-    # 2. Специальная обработка слов на -йте (например: рисуйте -> ликуйте, танцуйте, дуйте)
     if word.endswith("йте") and len(word) >= 4:
-        stem_tail = word[-4:]  # например "уйте", "айте", "ейте", "ойте"
+        stem_tail = word[-4:]
         for candidate in REAL_WORDS_POOL:
             if candidate != word and candidate.endswith(stem_tail) and candidate not in results:
                 results.append(candidate)
-        # Если мало слов на -йте, берём слова на -й и добавляем -те к глаголам из пула
-        base_y = word[:-2]  # превращаем "рисуйте" -> "рисуй"
+        base_y = word[:-2]
         if len(base_y) >= 2:
             y_tail = base_y[-2:]
             for candidate in REAL_WORDS_POOL:
@@ -128,14 +124,12 @@ def find_smart_rhymes(word: str) -> list[str]:
                     if formed != word and formed not in results and formed in REAL_WORDS_POOL:
                         results.append(formed)
 
-    # 3. Специальная обработка слов на -й (например: дай, бей, герой, дуй, синий)
     if word.endswith("й") and len(word) >= 2:
-        y_tail = word[-2:]  # "ай", "ей", "ой", "уй", "ый", "ий"
+        y_tail = word[-2:]
         for candidate in REAL_WORDS_POOL:
             if candidate != word and candidate.endswith(y_tail) and candidate not in results:
                 results.append(candidate)
 
-    # 4. Фонетическое совпадение (учитывает оглушение и йотированные гласные: юй/уй, яй/ай, ёй/ой)
     for length in (3, 2):
         if len(norm_word) >= length:
             norm_tail = norm_word[-length:]
@@ -144,7 +138,6 @@ def find_smart_rhymes(word: str) -> list[str]:
                     if normalize_phonetics(candidate).endswith(norm_tail):
                         results.append(candidate)
 
-    # 5. Запасной поиск от последней гласной
     if len(results) < 5:
         last_v = -1
         for i in range(len(norm_word) - 1, -1, -1):
@@ -180,6 +173,53 @@ async def fetch_api_rhymes(word: str) -> list[str]:
     except Exception:
         pass
     return []
+
+@dp.message(CommandStart())
+async def cmd_start(message: types.Message):
+    await message.answer(
+        "✍️ <b>Универсальный бот-рифмоплёт запущен!</b>\n\n"
+        "Пиши <b>любое слово, глагол или фамилию</b> — даже на <b>-й</b>, <b>-йте</b>, из 3 букв или со сложными окончаниями:\n"
+        "<i>Например: стой, дайте, рисуй, танцуйте, кот, дождь, Иванов</i>",
+        parse_mode="HTML",
+    )
+
+@dp.message(F.text)
+async def find_rhyme_handler(message: types.Message):
+    words = message.text.strip().split()
+    if len(words) > 1:
+        await message.answer("☝️ Напиши <b>одно слово или фамилию</b>, чтобы я подобрал рифму.", parse_mode="HTML")
+        return
+
+    raw_word = words[0]
+    word = re.sub(r"[^а-яА-ЯёЁ-]", "", raw_word.lower())
+    if len(word) < 2:
+        await message.answer("✍️ Введи слово минимум из двух русских букв.")
+        return
+
+    wait_msg = await message.answer(f"🔍 Подбираю рифмы к <b>«{raw_word}»</b>...", parse_mode="HTML")
+
+    api_rhymes = await fetch_api_rhymes(word)
+    local_rhymes = find_smart_rhymes(word)
+
+    combined = []
+    for w in api_rhymes + local_rhymes:
+        if w.lower() != word and w not in combined:
+            combined.append(w)
+
+    formatted = ", ".join(combined[:25]) if combined else "не удалось подобрать"
+    await wait_msg.edit_text(
+        f"🎯 <b>Рифмы к «{raw_word}»:</b>\n\n{formatted}",
+        parse_mode="HTML",
+    )
+
+async def main():
+    if not TOKEN:
+        raise ValueError("Не задана переменная окружения TOKEN или BOT_TOKEN!")
+    await dp.start_polling(bot)
+
+if __name__ == "__main__":
+    asyncio.run(main())
+
 
 
 
