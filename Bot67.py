@@ -1,5 +1,6 @@
 import asyncio
 import os
+import random
 import re
 import aiohttp
 from aiogram import Bot, Dispatcher, F, types
@@ -33,29 +34,20 @@ async def ask_free_ai(word: str, make_verse: bool = False) -> str | None:
             {"role": "system", "content": "Ты талантливый русский поэт. Отвечай строго на русском языке, кратко и по делу."},
             {"role": "user", "content": prompt},
         ],
-        "seed": 42,
+        "seed": random.randint(1, 100000),
     }
 
     try:
         async with aiohttp.ClientSession() as session:
-            async with session.post(url, headers=headers, json=payload, timeout=20) as resp:
+            async with session.post(url, headers=headers, json=payload, timeout=25) as resp:
                 if resp.status == 200:
                     data = await resp.json()
-                    return data["choices"][0]["message"]["content"].strip()
-    except Exception:
-        pass
+                    text = data["choices"][0]["message"]["content"].strip()
+                    if text:
+                        return text
+    except Exception as e:
+        print(f"Ошибка AI: {e}")
     return None
-
-def fallback_rhyme(word: str) -> str:
-    tail = word[-2:] if len(word) >= 2 else word
-    samples = {
-        "ов": "снов, врагов, лесов, ветров, готов, слов, берегов",
-        "ай": "край, рай, мечтай, встреча́й, самурай, трамвай",
-        "ей": "огней, сильней, друзей, соловей, ручей, идей",
-        "ой": "герой, покой, прибой, родной, мечтой, золотой",
-        "те": "мечтайте, летайте, играйте, не скучайте, побеждайте",
-    }
-    return samples.get(tail, "мечта, высота, красота, свет, рассвет, поэт, герой")
 
 def verse_keyboard(word: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
@@ -87,7 +79,11 @@ async def handle_word(message: types.Message):
     answer = await ask_free_ai(clean, make_verse=False)
 
     if not answer:
-        answer = fallback_rhyme(clean.lower())
+        await wait_msg.edit_text(
+            f"⚠️ Нейросеть сейчас не ответила на слово <b>«{raw_word}»</b>. Попробуй отправить его ещё раз через пару секунд!",
+            parse_mode="HTML",
+        )
+        return
 
     await wait_msg.edit_text(
         f"🎯 <b>Рифмы к «{raw_word}»:</b>\n\n{answer}",
