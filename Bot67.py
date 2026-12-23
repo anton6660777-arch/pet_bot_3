@@ -1,4 +1,5 @@
 import asyncio
+import html
 import os
 import re
 import urllib.parse
@@ -32,39 +33,29 @@ def rhyme_score(source: str, candidate: str) -> int:
     c = candidate.lower().strip()
     if s == c or len(c) < 2:
         return 0
-    # Не рифмуем слово само с собой или однокоренное с тем же корнем
     if len(s) >= 5 and len(c) >= 5 and s[:4] == c[:4]:
         return 0
 
     ns = normalize_end(s)
     nc = normalize_end(c)
 
-    # Проверяем совпадение 4, 3 и 2 последних букв
     if len(ns) >= 4 and len(nc) >= 4 and ns[-4:] == nc[-4:]:
         return 4
     if len(ns) >= 3 and len(nc) >= 3 and ns[-3:] == nc[-3:]:
         return 3
 
-    # Для слов на -ет/-от/-ит/-ат/-ов/-ин требуем совпадения ударной гласной + согласной (2 буквы)
-    # И отсекаем безударные глагольные окончания вроде "может", "пишет" для слова "привет"
     if len(ns) >= 2 and len(nc) >= 2 and ns[-2:] == nc[-2:]:
-        # Если в исходном слове 2 слога и ударение на последний (привет, рассвет),
-        # отсекаем слова с безударным окончанием "-ет" на 3+ слога (бегает, делает)
         if s.endswith("ет") and count_vowels(c) >= 3 and not c.endswith(("ает", "яет", "ует")):
             return 0
-        if s.endswith("ет") and c.endswith(("жет", "шет", "чет", "щет", "дет", "тет", "нет", "рет", "лет", "вет", "сет", "зет", "мет", "пет", "бет", "кет", "гет")):
-            # Оставляем только те, где перед "-ет" не безударный суффикс глагола
-            if c in ("может", "пишет", "дышит", "слышит", "видит", "ходит", "носит", "просит", "возит", "любит", "купит", "будет", "едет"):
-                return 0
+        if c in ("может", "пишет", "дышит", "слышит", "видит", "ходит", "носит", "просит", "возит", "любит", "купит", "будет", "едет"):
+            return 0
         return 2
 
     return 0
 
 async def fetch_exact_rhymes(word: str) -> list[str]:
     encoded = urllib.parse.quote(word.lower())
-    host = "https://rifmus.net"
-    path = f"/api/rhymes/{encoded}"
-    url = host + path
+    url = "https://" + "rifmus.net" + f"/api/rhymes/{encoded}"
     headers = {"User-Agent": "Mozilla/5.0"}
     raw_list = []
 
@@ -93,17 +84,14 @@ async def fetch_exact_rhymes(word: str) -> list[str]:
                 seen.add(low)
                 scored.append((sc, clean_w))
 
-    # Сортируем: сначала самые точные рифмы (4 и 3 совпавшие буквы), потом 2
     scored.sort(key=lambda x: x[0], reverse=True)
     return [w for _, w in scored][:25]
 
-async def ask_mistral_strict(word: str, known_rhymes: list[str], make_verse: bool = False) -> str | None:
+async def ask_mistral_strict(word: str, known_rhymes: list[str], make_verse: bool = False) -> tuple[str | None, str]:
     if not MISTRAL_KEY:
-        return None
+        return None, "Не задана переменная MISTRAL_KEY на хостинге!"
 
-    host = "https://mistral.ai"
-    path = "/v1/chat/completions"
-    url = host + path
+    url = "https://" + "api." + "mistral.ai" + "/v1/chat/completions"
     headers = {
         "Authorization": f"Bearer {MISTRAL_KEY}",
         "Content-Type": "application/json",
@@ -140,10 +128,11 @@ async def ask_mistral_strict(word: str, known_rhymes: list[str], make_verse: boo
             async with session.post(url, headers=headers, json=payload, timeout=15) as resp:
                 if resp.status == 200:
                     data = await resp.json()
-                    return data["choices"][0]["message"]["content"].strip()
-    except Exception:
-        pass
-    return None
+                    return data["choices"][0]["message"]["content"].strip(), ""
+                err_text = await resp.text()
+                return None, f"Статус {resp.status}: {err_text[:120]}"
+    except Exception as e:
+        return None, f"Ошибка сети: {e}"
 
 def verse_keyboard(word: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
@@ -154,7 +143,7 @@ def verse_keyboard(word: str) -> InlineKeyboardMarkup:
 async def cmd_start(message: types.Message):
     await message.answer(
         "🎯 <b>Точный Рифмоплёт запущен!</b>\n\n"
-        "Отправь <b>любое слово или фамилию</b> — я подберу <b>только чистые и точные рифмы</b> (с проверкой окончания и ударения) и сочиню стих!",
+        "Отправь <b>любое слово или фамилию</b> — я подберу <b>только чистые и точные рифмы</b> и сочиню стих!",
         parse_mode="HTML",
     )
 
@@ -171,12 +160,13 @@ async def handle_word(message: types.Message):
         await message.answer("✍️ Введи слово на русском языке.")
         return
 
-    wait_msg = await message.answer(f"🔍 Подбираю точные рифмы к <b>«{raw_word}»</b>...", parse_mode="HTML")
+    wait_msg = await message.answer(f"🔍 Подбираю точные рифмы к <b>«{html.escape(raw_word)}»</b>...", parse_mode="HTML")
 
     rhymes = await fetch_exact_rhymes(clean)
+    last_err = ""
 
     if len(rhymes) < 10:
-        ai_raw = await ask_mistral_strict(clean, rhymes, make_verse=False)
+        ai_raw, last_err = await ask_mistral_strict(clean, rhymes, make_verse=False)
         if ai_raw:
             candidates = re.split(r"[,;\n•\d\.]+", ai_raw)
             scored_ai = []
@@ -193,14 +183,15 @@ async def handle_word(message: types.Message):
             rhymes.extend(w for _, w in scored_ai)
 
     if not rhymes:
+        err_note = f"\n\n<code>{html.escape(last_err)}</code>" if last_err else ""
         await wait_msg.edit_text(
-            f"😔 Не удалось найти идеальных рифм к <b>«{raw_word}»</b>. Попробуй другое слово!",
+            f"😔 Не удалось найти идеальных рифм к <b>«{html.escape(raw_word)}»</b>.{err_note}",
             parse_mode="HTML",
         )
         return
 
     await wait_msg.edit_text(
-        f"🎯 <b>Точные рифмы к «{raw_word}»:</b>\n\n{', '.join(rhymes[:25])}",
+        f"🎯 <b>Точные рифмы к «{html.escape(raw_word)}»:</b>\n\n{', '.join(rhymes[:25])}",
         reply_markup=verse_keyboard(clean),
         parse_mode="HTML",
     )
@@ -209,16 +200,19 @@ async def handle_word(message: types.Message):
 async def handle_verse(callback: types.CallbackQuery):
     word = callback.data.split("_", 1)[1]
     await callback.answer("Сочиняю стих...")
-    wait_msg = await callback.message.answer(f"✍️ Сочиняю стих со словом <b>«{word}»</b>...", parse_mode="HTML")
+    wait_msg = await callback.message.answer(f"✍️ Сочиняю стих со словом <b>«{html.escape(word)}»</b>...", parse_mode="HTML")
 
     rhymes = await fetch_exact_rhymes(word)
-    verse = await ask_mistral_strict(word, rhymes, make_verse=True)
+    verse, err = await ask_mistral_strict(word, rhymes, make_verse=True)
     if not verse:
-        await wait_msg.edit_text("⚠️ Не удалось сочинить стих. Проверь ключ `MISTRAL_KEY` на хостинге.")
+        await wait_msg.edit_text(
+            f"⚠️ Не удалось сочинить стих:\n<code>{html.escape(err)}</code>",
+            parse_mode="HTML",
+        )
         return
 
     await wait_msg.edit_text(
-        f"📜 <b>Стих со словом «{word}»:</b>\n\n<i>{verse}</i>",
+        f"📜 <b>Стих со словом «{html.escape(word)}»:</b>\n\n<i>{html.escape(verse)}</i>",
         parse_mode="HTML",
     )
 
@@ -233,6 +227,7 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
+
 
 
 
