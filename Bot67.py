@@ -19,10 +19,11 @@ VOICED_TO_VOICELESS = {"д": "т", "з": "с", "б": "п", "в": "ф", "г": "к
 
 FALLBACK_WORDS = [
     "привет", "рассвет", "ответ", "совет", "секрет", "билет", "поэт", "сюжет", "букет", "портрет", "свет", "след", "побед", "обед", "завет", "запрет", "монет", "планет",
+    "трос", "нос", "пёс", "вопрос", "мороз", "прогноз", "кросс", "спрос", "покос", "утёс", "колёс", "полос", "волос", "запрос", "допрос", "поднос", "насос", "пылесос", "абрикос", "кокос", "альбатрос", "матрос", "барбос",
     "мечта", "высота", "красота", "пустота", "темнота", "суета", "чистота", "доброта", "простота",
     "герой", "покой", "прибой", "родной", "мечтой", "золотой", "крутой", "простой", "живой", "большой", "чужой", "ночной", "весной", "звездой",
     "огонь", "дракон", "закон", "перрон", "сезон", "чемпион", "небосклон", "звон", "трон", "слон", "сон",
-    "друг", "круг", "звук", "стук", "паук", "сундук", "вокруг", "рук", "наук",
+    "друг", "круг", "звук", "стук", "паук", "сундук", "вокруг", "рук", "наук", "жук", "лук",
     "снег", "бег", "век", "человек", "успех", "смех", "грех", "орех", "доспех",
     "день", "тень", "лень", "олень", "ремень", "кремень", "ступень", "сирень",
     "мир", "пир", "сыр", "турнир", "кумир", "зефир", "эфир", "командир", "сувенир",
@@ -48,9 +49,10 @@ FALLBACK_WORDS = [
 
 async def load_russian_dictionary():
     global DICT_WORDS
+    host = "https://raw." + "https://githubusercontent.com"
     urls = [
-        "https://githubusercontent.com",
-        "https://githubusercontent.com",
+        host + "Harrix/Russian-Nouns/main/dist/russian_nouns.txt",
+        host + "danakt/russian-words/master/russian.txt",
     ]
     loaded = set(FALLBACK_WORDS)
     async with aiohttp.ClientSession() as session:
@@ -96,7 +98,6 @@ def find_rhymes(source: str) -> list[str]:
     for cand in DICT_WORDS:
         if cand == s or len(cand) < 2:
             continue
-        # Исключаем однокоренные слова с одинаковым началом
         if len(s) >= 5 and len(cand) >= 5 and s[:4] == cand[:4]:
             continue
 
@@ -107,7 +108,6 @@ def find_rhymes(source: str) -> list[str]:
         elif len(ns) >= 3 and len(nc) >= 3 and ns[-3:] == nc[-3:]:
             exact_3.append(cand)
         elif len(ns) >= 2 and len(nc) >= 2 and ns[-2:] == nc[-2:]:
-            # Для слов с закрытым концом (ответ, привет) стараемся подбирать слова со схожим числом слогов
             if abs(count_vowels(cand) - s_vowels) <= 1:
                 exact_2.append(cand)
 
@@ -115,8 +115,7 @@ def find_rhymes(source: str) -> list[str]:
     random.shuffle(exact_3)
     random.shuffle(exact_2)
 
-    combined = exact_4 + exact_3 + exact_2
-    return combined[:25]
+    return (exact_4 + exact_3 + exact_2)[:25]
 
 def generate_verse(word: str, rhymes: list[str]) -> str:
     r1 = rhymes[0] if len(rhymes) > 0 else "рассвет"
